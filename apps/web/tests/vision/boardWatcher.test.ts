@@ -410,6 +410,53 @@ describe('read', () => {
   });
 });
 
+describe('a mark on the board itself', () => {
+  const first = async (watcher: ReturnType<typeof createBoardWatcher>, pending: { resolve: (f: Detection[]) => void; args: unknown[] }[]) => {
+    const reading = watcher.read(photo());
+    await flush();
+    const previous = pending.at(-1)!.args[4];
+    pending.at(-1)!.resolve([]);
+    await reading;
+    return previous;
+  };
+
+  it("compares a visit's first dart with the empty board that settled last", async () => {
+    const { watcher, pending } = await readyWatcher();
+    expect(await first(watcher, pending)).toBeNull();
+    const empty = photo();
+    watcher.settle(empty, EMPTY, null);
+    expect(await first(watcher, pending)).toBe(empty);
+  });
+
+  it('photographs the empty board while it is still, and uses it once it is still empty after', async () => {
+    const { watcher, pending } = await readyWatcher();
+    const empty = photo();
+    const grab = vi.fn(async () => empty);
+    watcher.still(EMPTY, grab);
+    await flush();
+    expect(await first(watcher, pending)).toBeNull();
+    watcher.still(EMPTY, grab);
+    expect(await first(watcher, pending)).toBe(empty);
+    watcher.still(EMPTY, grab);
+    expect(grab).toHaveBeenCalledOnce();
+  });
+
+  it('does not take a board for empty when a dart landed while it was photographed', async () => {
+    const { watcher, pending } = await readyWatcher();
+    const grab = async () => photo();
+    watcher.still(DARTS, grab);
+    watcher.still(EMPTY, grab);
+    await flush();
+    watcher.still(DARTS, grab);
+    expect(await first(watcher, pending)).toBeNull();
+    watcher.still(EMPTY, grab);
+    watcher.settle(photo(), DARTS, null);
+    await flush();
+    watcher.still(EMPTY, async () => null);
+    expect(await first(watcher, pending)).toBeNull();
+  });
+});
+
 describe('the model', () => {
   it('finds the shipped model without loading it', async () => {
     const loadDetector = vi.fn(async () => null);

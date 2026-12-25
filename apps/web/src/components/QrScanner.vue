@@ -58,6 +58,11 @@ watch(
           try {
             const code = await scanFrame(element);
             if (code && !cancelled) {
+              // Let go of the camera before saying so: whoever hears it may open
+              // the camera next, and many phones cannot have it open twice.
+              element.srcObject = null;
+              stopCamera(stream);
+              scanning.value = false;
               emit('code', code);
               return; // one code is all we need
             }

@@ -172,7 +172,9 @@ const root = computed<Entry[]>(() => [
     entry('stats', 'stats', t.lobby.stats, PATHS.stats),
   ]),
   group('camera', 'camera', t.lobby.cameraGroup, [
+    ...(paired.value ? [entry('phones', 'pairAgain', t.lobby.phones, PATHS.pairLaptop)] : []),
     entry('calibrate', 'camera', t.lobby.camera, PATHS.camera),
+    entry('darts', 'camera', t.lobby.darts, PATHS.darts),
     entry('takePhotos', 'camera', t.lobby.takePhotos, PATHS.takePhotos),
     entry('review', 'review', t.lobby.review, PATHS.review),
     entry('contribute', 'review', t.lobby.contribute, PATHS.contribute),

@@ -26,6 +26,7 @@ const SCREENS: Record<RouteName, () => Promise<unknown>> = {
   photo: () => import('../screens/Review.vue'),
   camera: () => import('../screens/Capture.vue'),
   takePhotos: () => import('../screens/Capture.vue'),
+  darts: () => import('../screens/Darts.vue'),
   pair: () => import('../screens/pair/PairRole.vue'),
   pairLaptop: () => import('../screens/pair/PairLaptop.vue'),
   pairPhone: () => import('../screens/pair/PairPhone.vue'),

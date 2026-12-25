@@ -25,6 +25,8 @@ export const PATHS = {
   /** Finding the board; taking photographs of it is a screen of its own. */
   camera: '/camera',
   takePhotos: '/photos',
+  /** Calibrating a set of darts. */
+  darts: '/darts',
   contribute: '/contribute',
   pair: '/pair',
   pairLaptop: '/pair/laptop',

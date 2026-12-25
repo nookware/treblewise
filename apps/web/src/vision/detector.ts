@@ -53,7 +53,8 @@ export interface Detection {
 
 export interface Detector {
   manifest: ModelManifest;
-  detect: (frame: GrabbedFrame, calibration: Pick<Calibration, 'toBoard' | 'toImage'>) => Promise<Detection[]>;
+  /** `threshold`: how sure the model has to be; the usual without one. */
+  detect: (frame: GrabbedFrame, calibration: Pick<Calibration, 'toBoard' | 'toImage'>, threshold?: number) => Promise<Detection[]>;
 }
 
 let manifestLoading: Promise<ModelManifest | null> | null = null;
@@ -101,13 +102,13 @@ async function load(): Promise<Detector | null> {
 
   return {
     manifest,
-    detect: async (frame, calibration) => {
+    detect: async (frame, calibration, threshold) => {
       const { pixels, warp } = await rectifiable(frame, calibration.toBoard);
       const input = new ort.Tensor('float32', warpToTensor(pixels, warp), [1, 3, RECT_SIZE, RECT_SIZE]);
       const output = await session.run({ image: input });
       const heat = (output.heatmap as Tensor).data as Float32Array;
       const offset = (output.offset as Tensor).data as Float32Array;
-      return decodeTips(heat, offset).map((tip) => ({
+      return decodeTips(heat, offset, threshold).map((tip) => ({
         img: applyHomography(calibration.toImage, tip.board),
         board: tip.board,
         hit: tip.hit,

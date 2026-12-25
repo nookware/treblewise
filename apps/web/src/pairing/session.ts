@@ -14,7 +14,7 @@
 
 import type { GrabbedFrame } from '../vision/camera.js';
 import type { Exposure } from '../vision/exposure.js';
-import { encodePayload, decodePayload, expectRole, type PairingRole } from './payload.js';
+import { encodePayload, decodePayload, dropUnnamedCodecs, expectRole, type PairingRole } from './payload.js';
 import { middle, type LinkReadings } from './link.js';
 import { PHOTO_CHUNK_BYTES, PhotoAssembler, chunks, type PhotoMessage } from './photo.js';
 import { encodeShortCode, decodeShortCode, readAnswer, rebuildAnswer } from './shortcode.js';
@@ -150,11 +150,11 @@ export class PairingConnection {
   /** The laptop's side: how long the last few photographs took to come over, ms. */
   private photoTimes: number[] = [];
 
-  constructor(readonly role: PairingRole) {
+  constructor(readonly role: PairingRole, iceServers: RTCIceServer[] = []) {
     // max-bundle puts the video and the control channel on one transport, so
     // the offer lists its local addresses once instead of once per section —
     // which halves the size of the code that has to fit in a picture.
-    this.pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
+    this.pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
 
     this.pc.addEventListener('connectionstatechange', () => {
       const state = this.pc.connectionState;
@@ -341,6 +341,23 @@ export class PairingConnection {
     };
   }
 
+  /** The ways tried to reach the other device and how each went, in a line, for a log. */
+  async describe(): Promise<string> {
+    const stats = await this.pc.getStats().catch(() => null);
+    if (!stats) return `${this.role} ${this.currentState}`;
+    const end = (id: string) => {
+      const c = stats.get(id) as { candidateType?: string; address?: string; protocol?: string; relayProtocol?: string } | undefined;
+      return c ? `${c.candidateType}/${c.relayProtocol ?? c.protocol} ${c.address || '?'}` : '?';
+    };
+    const pairs: string[] = [];
+    for (const report of stats.values()) {
+      const p = report as { type: string; state?: string; nominated?: boolean; localCandidateId: string; remoteCandidateId: string };
+      if (p.type === 'candidate-pair') pairs.push(`${end(p.localCandidateId)} > ${end(p.remoteCandidateId)} ${p.state}${p.nominated ? ' USED' : ''}`);
+    }
+    pairs.sort((a, b) => Number(b.endsWith('USED')) - Number(a.endsWith('USED')));
+    return `${this.role} ${this.pc.connectionState} ice=${this.pc.iceConnectionState}: ${pairs.slice(0, 12).join('; ') || 'no pairs'}`;
+  }
+
   close(): void {
     this.send({ type: 'bye' });
     this.photoChannel?.close();
@@ -352,8 +369,8 @@ export class PairingConnection {
   }
 
   /** The laptop's side: make an offer to show as a QR. */
-  static async host(): Promise<{ connection: PairingConnection; code: string }> {
-    const connection = new PairingConnection('hub');
+  static async host(iceServers: RTCIceServer[] = []): Promise<{ connection: PairingConnection; code: string; sdp: string }> {
+    const connection = new PairingConnection('hub', iceServers);
     connection.attachChannel(connection.pc.createDataChannel('control', { ordered: true }));
     // Both channels ride the one SCTP association the offer already describes,
     // so the second costs nothing in the QR code.
@@ -369,7 +386,7 @@ export class PairingConnection {
 
     connection.offerSdp = connection.pc.localDescription?.sdp ?? offer.sdp ?? '';
     const code = await encodePayload({ v: 1, role: 'hub', sdp: connection.offerSdp });
-    return { connection, code };
+    return { connection, code, sdp: connection.offerSdp };
   }
 
   /**
@@ -385,6 +402,12 @@ export class PairingConnection {
       ? await this.answerFromPayload(trimmed)
       : this.answerFromShortCode(trimmed);
 
+    this.setState('connecting');
+    await this.pc.setRemoteDescription({ type: 'answer', sdp });
+  }
+
+  /** The laptop's side: the phone's answer as it is, when a server passed it on. */
+  async acceptSdp(sdp: string): Promise<void> {
     this.setState('connecting');
     await this.pc.setRemoteDescription({ type: 'answer', sdp });
   }
@@ -407,10 +430,30 @@ export class PairingConnection {
   ): Promise<{ connection: PairingConnection; code: string; shortCode: string }> {
     const payload = await decodePayload(code);
     expectRole(payload, 'hub');
+    const { connection, sdp } = await PairingConnection.joinSdp(payload.sdp, stream);
+    const answerCode = await encodePayload({ v: 1, role: 'camera', sdp });
+    // Both forms, always: the phone cannot know whether the computer across the
+    // room has a camera to read the picture with.
+    return { connection, code: answerCode, shortCode: encodeShortCode(readAnswer(sdp)) };
+  }
 
-    const connection = new PairingConnection('camera');
+  /** The same, with the offer and the answer as they are, for a server to pass on. */
+  static async joinSdp(
+    offered: string,
+    stream: MediaStream,
+    iceServers: RTCIceServer[] = [],
+  ): Promise<{ connection: PairingConnection; sdp: string }> {
+    const offerSdp = dropUnnamedCodecs(offered);
+    const connection = new PairingConnection('camera', iceServers);
     connection.setState('connecting');
-    await connection.pc.setRemoteDescription({ type: 'offer', sdp: payload.sdp });
+    try {
+      await connection.pc.setRemoteDescription({ type: 'offer', sdp: offerSdp });
+    } catch (cause) {
+      connection.close();
+      // Which codecs the laptop offered is what tells browsers apart here.
+      const codecs = offerSdp.split('\r\n').filter((line) => /^(m=|a=(rtpmap|fmtp|rtcp-fb):)/.test(line));
+      throw new Error(`${cause instanceof Error ? cause.message : String(cause)} [${codecs.join(' | ')}]`);
+    }
 
     const track = stream.getVideoTracks()[0];
     if (!track) throw new Error('the camera gave us no video to send');
@@ -432,10 +475,7 @@ export class PairingConnection {
     await waitForIce(connection.pc);
 
     const answerSdp = connection.pc.localDescription?.sdp ?? answer.sdp ?? '';
-    const answerCode = await encodePayload({ v: 1, role: 'camera', sdp: answerSdp });
-    // Both forms, always: the phone cannot know whether the computer across the
-    // room has a camera to read the picture with.
-    return { connection, code: answerCode, shortCode: encodeShortCode(readAnswer(answerSdp)) };
+    return { connection, sdp: answerSdp };
   }
 }
 

@@ -63,6 +63,40 @@ function droppable(line: string): boolean {
 }
 
 /**
+ * Takes out what is said about a codec that is never named. A browser may leave
+ * `a=fmtp` or `a=rtcp-fb` lines behind for a payload type that has no
+ * `a=rtpmap`, and Chrome then refuses the whole description ("Failed to parse
+ * codecs correctly"). A retransmission codec goes with the codec it repairs.
+ * Numbers below 96 may be fixed ones that need no `a=rtpmap`, so those stay on
+ * the `m=` line; the video codecs used here are all above it.
+ */
+export function dropUnnamedCodecs(sdp: string): string {
+  return sdp
+    .split(/^(?=m=)/m)
+    .map((section) => {
+      if (!/^m=(audio|video) /.test(section)) return section;
+      const lines = section.split('\r\n');
+      const named = new Set(lines.flatMap((line) => /^a=rtpmap:(\d+) /.exec(line)?.[1] ?? []));
+      for (const line of lines) {
+        const repair = /^a=fmtp:(\d+) (?:.*;)?\s*apt=(\d+)/.exec(line);
+        if (repair && !named.has(repair[2]!)) named.delete(repair[1]!);
+      }
+      return lines
+        .filter((line) => {
+          const about = /^a=(?:rtpmap|fmtp|rtcp-fb):(\d+) /.exec(line)?.[1];
+          return about === undefined || named.has(about);
+        })
+        .map((line, index) => {
+          if (index > 0 || named.size === 0) return line;
+          const [media, port, protocol, ...types] = line.split(' ');
+          return [media, port, protocol, ...types.filter((type) => Number(type) < 96 || named.has(type))].join(' ');
+        })
+        .join('\r\n');
+    })
+    .join('');
+}
+
+/**
  * Stream and track ids are opaque strings that only have to be consistent
  * *within* one session description — they are not names anything else knows.
  * Browsers put UUIDs there and then repeat them in every `a=ssrc` line, which
@@ -145,7 +179,7 @@ export function compactSdp(sdp: string): string {
   }
   flush();
 
-  return shortenIds(kept.join('\r\n')).concat('\r\n');
+  return dropUnnamedCodecs(shortenIds(kept.join('\r\n')).concat('\r\n'));
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -245,7 +279,8 @@ export async function decodePayload(text: string): Promise<PairingPayload> {
 
   if (!sdp.startsWith('v=0')) throw new PairingPayloadError('pairing code has no connection details');
 
-  return { v: 1, role, sdp };
+  // Again on arrival: the other device may run an older build that left them in.
+  return { v: 1, role, sdp: dropUnnamedCodecs(sdp) };
 }
 
 /** True when the role in a code is the one we were waiting for. */

@@ -98,7 +98,7 @@ export interface GameVisit {
    */
   settle(photo: GrabbedFrame, thumbnail: Uint8Array | undefined, before: Uint8Array | null | undefined): void;
   /** The board's thumbnail while it is still: an empty one can end the pull-out phase, as a settle can. */
-  still(thumbnail: Uint8Array): void;
+  still(thumbnail: Uint8Array, grab?: () => Promise<GrabbedFrame | null>): void;
   /** A photograph taken because a dart was entered by hand: the visit photo is now this one. */
   photographed(photo: GrabbedFrame): void;
   /** "Darts out" pressed: the visit just thrown is closed, and the turn passes. */
@@ -394,9 +394,9 @@ export function createGameVisit(watcher: BoardWatcher, deps: GameVisitDeps): Gam
       }
     },
 
-    still(thumbnail) {
+    still(thumbnail, grab) {
       if (!watching()) return;
-      if (watcher.still(thumbnail)) turnPassed();
+      if (watcher.still(thumbnail, grab)) turnPassed();
     },
 
     photographed(photo) {

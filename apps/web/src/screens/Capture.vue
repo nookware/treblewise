@@ -153,7 +153,7 @@ const camera = useCamera({
   active: () => cameraOn.value || paired.value,
   onSettle,
   onStill(thumbnail) {
-    if (mode.value === 'lab') session.still(thumbnail);
+    if (mode.value === 'lab') session.still(thumbnail, () => camera.capture());
   },
   captureOnSettle: () => taking && mode.value === 'lab' && calibration.value !== null,
   region,

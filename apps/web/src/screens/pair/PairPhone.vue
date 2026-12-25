@@ -1,37 +1,36 @@
 <!--
   The phone's side of pairing: be a camera, and nothing else.
 
-  No inference, no scoring, no bright screen. The phone reads the laptop's
-  code, starts its back camera, shows its answer for the laptop to read, and
-  then sits there sending video with the screen dimmed and the wake lock held.
-
-  The answer goes up as a picture *and* as a hundred characters of text,
-  because a desktop computer often has no camera to read a picture with. The
-  text can be copied and sent across by any means at hand, or typed.
+  No inference, no scoring, no bright screen. The laptop's code is a link to
+  this page, so the phone's own camera app reads it, and the computer is then
+  remembered. Nothing connects by itself: every connection starts with a tap
+  on "Connect", and when one ends it stays ended until the next.
 -->
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
-import QrCode from '../../components/QrCode.vue';
 import QrScanner from '../../components/QrScanner.vue';
 import ScreenShell from '../../components/ui/ScreenShell.vue';
 import { useStrings } from '../../i18n/index.js';
-import { PATHS } from '../../router/paths.js';
+import { awaitOffer, iceServers, keyFrom, knownComputer, note, phoneId, rememberComputer, sendAnswer } from '../../pairing/relay.js';
 import { PairingConnection, type SendingStats } from '../../pairing/session.js';
-import { formatShortCode } from '../../pairing/shortcode.js';
+import { PATHS } from '../../router/paths.js';
 import { grabJpeg, keepAwake, startCamera, stopCamera } from '../../vision/camera.js';
 import { exposureOf, setExposure } from '../../vision/exposure.js';
 
-type Step = 'scan' | 'answer' | 'live' | 'failed';
+type Step = 'scan' | 'accept' | 'waiting' | 'connecting' | 'live' | 'ended' | 'failed';
+
+/** A dropped connection often mends itself; after this long the phone starts over. */
+const MEND_MS = 8000;
+/** An answer that leads to no connection in this time is given up. */
+const CONNECT_MS = 20_000;
 
 const t = useStrings();
+const route = useRoute();
 const router = useRouter();
 
-const step = ref<Step>('scan');
-const answer = ref<string | null>(null);
-const shortCode = ref<string | null>(null);
-const copied = ref<'yes' | 'no' | null>(null);
+const step = ref<Step>('waiting');
 const error = ref<string | null>(null);
 const battery = ref<number | null>(null);
 const video = ref<HTMLVideoElement | null>(null);
@@ -39,10 +38,15 @@ const video = ref<HTMLVideoElement | null>(null);
 let connection: PairingConnection | null = null;
 let stream: MediaStream | null = null;
 let wakeLock: WakeLockSentinel | null = null;
+/** Set while this page is trying to be a camera, for the computer with this key. */
+let session: AbortController | null = null;
+let computer: string | null = null;
 /** Says how the phone is doing now, rather than at the next report; set while live. */
 let reportNow: (() => void) | null = null;
 
 function teardown() {
+  session?.abort();
+  session = null;
   connection?.close();
   connection = null;
   stopCamera(stream);
@@ -52,32 +56,55 @@ function teardown() {
 }
 onBeforeUnmount(teardown);
 
-async function onHubCode(text: string) {
-  error.value = null;
-  try {
-    const media = await startCamera();
-    stream = media;
-
-    const joined = await PairingConnection.join(text, media);
-    connection = joined.connection;
-    // The photographs that get labelled come from here, at the camera's full
-    // size, not from the video the laptop sees (see pairing/photo.ts).
-    joined.connection.onPhotoRequest = async () => (video.value ? grabJpeg(video.value, 0.92) : null);
+/** Resolves when this connection is over, one way or another. */
+function untilOver(joined: PairingConnection, key: string, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const tell = () => joined.describe().then((text) => note(key, text));
+    // Said first: once it is closed there is nothing left to say.
+    const lost = () => void tell().finally(over);
+    let timer = setTimeout(lost, CONNECT_MS);
+    function over() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', over);
+      joined.onState = null;
+      joined.onMessage = null;
+      resolve();
+    }
+    signal.addEventListener('abort', over, { once: true });
+    joined.onState = (state) => {
+      if (state === 'connected') {
+        clearTimeout(timer);
+        step.value = 'live';
+        setTimeout(() => void tell(), 2000);
+      } else if (state === 'failed') lost();
+      else if (state === 'closed') over();
+      else if (step.value === 'live') {
+        clearTimeout(timer);
+        timer = setTimeout(lost, MEND_MS);
+      }
+    };
     // The laptop sets the camera's brightness (vision/exposure.ts); the phone
     // says where it ended up, which is how the laptop's control knows.
-    joined.connection.onMessage = (message) => {
+    joined.onMessage = (message) => {
+      if (message.type === 'bye') return over();
       if (message.type !== 'exposure' || typeof message.value !== 'number') return;
-      void setExposure(media.getVideoTracks()[0], message.value).then(() => reportNow?.());
+      void setExposure(stream?.getVideoTracks()[0], message.value).then(() => reportNow?.());
     };
-    answer.value = joined.code;
-    shortCode.value = joined.shortCode;
-    step.value = 'answer';
+  });
+}
 
-    joined.connection.onState = (state) => {
-      if (state === 'connected') step.value = 'live';
-      if (state === 'failed') step.value = 'failed';
-    };
-
+async function beCamera(key: string) {
+  teardown();
+  const mine = new AbortController();
+  session = mine;
+  computer = key;
+  error.value = null;
+  step.value = 'waiting';
+  try {
+    const media = await startCamera();
+    if (mine.signal.aborted) return stopCamera(media);
+    stream = media;
+    await nextTick();
     const element = video.value;
     if (element) {
       element.srcObject = media;
@@ -85,14 +112,79 @@ async function onHubCode(text: string) {
       element.muted = true;
       await element.play().catch(() => undefined);
     }
+    const lock = await keepAwake();
+    if (mine.signal.aborted) return void lock?.release().catch(() => undefined);
+    wakeLock = lock;
 
-    wakeLock = await keepAwake();
+    // Again only when the computer went, or another phone was first, before this one had answered.
+    while (!mine.signal.aborted) {
+      step.value = 'waiting';
+      const offer = await awaitOffer(key, mine.signal);
+      if (!offer || mine.signal.aborted) return;
+      step.value = 'connecting';
+      const joined = await PairingConnection.joinSdp(offer.sdp, media, await iceServers(key));
+      if (mine.signal.aborted) return joined.connection.close();
+      connection = joined.connection;
+      // The photographs that get labelled come from here, at the camera's full
+      // size, not from the video the laptop sees (see pairing/photo.ts).
+      connection.onPhotoRequest = async () => (video.value ? grabJpeg(video.value, 0.92) : null);
+      const over = untilOver(connection, key, mine.signal);
+      if (await sendAnswer(key, { id: offer.id, sdp: joined.sdp, phone: phoneId() })) {
+        rememberComputer(key);
+        await over;
+        if (mine.signal.aborted) return;
+        const was = step.value as Step;
+        teardown();
+        error.value = was === 'live' ? null : t.camera.noConnection;
+        step.value = 'ended';
+        return;
+      }
+      connection.close();
+      connection = null;
+    }
   } catch (cause) {
+    if (mine.signal.aborted) return;
+    teardown();
     error.value = cause instanceof Error ? cause.message : String(cause);
     step.value = 'failed';
-    stopCamera(stream);
-    stream = null;
   }
+}
+
+/** Asks first: opening the page, or a link to it, does not turn a camera on. */
+function ask(key: string) {
+  teardown();
+  computer = key;
+  error.value = null;
+  step.value = 'accept';
+}
+
+function accept() {
+  if (computer) void beCamera(computer);
+}
+
+/** A scanned link, on opening the page or while it is open already. */
+function fromLink(hash: string): boolean {
+  const key = keyFrom(hash);
+  if (!key) return false;
+  // Out of the address bar, and out of what gets shared from it.
+  void router.replace({ path: route.path });
+  ask(key);
+  return true;
+}
+
+onMounted(() => {
+  if (fromLink(route.hash)) return;
+  const key = knownComputer();
+  if (key) ask(key);
+  else step.value = 'scan';
+});
+watch(() => route.hash, fromLink);
+
+function onCode(text: string) {
+  const key = keyFrom(text);
+  if (key) return void beCamera(key);
+  error.value = null;
+  step.value = 'failed';
 }
 
 // Tell the laptop how the phone is doing, so the hub can warn before the
@@ -145,18 +237,12 @@ watch(step, (now, _, onCleanup) => {
   });
 });
 
-function copy() {
-  const code = shortCode.value;
-  if (!code) return;
-  // Copying is the point: nobody should have to type this if they have any way
-  // of sending text to the other machine.
-  navigator.clipboard
-    ?.writeText(formatShortCode(code))
-    .then(() => (copied.value = 'yes'))
-    .catch(() => (copied.value = 'no'));
+function retry() {
+  if (computer) void beCamera(computer);
+  else step.value = 'scan';
 }
 
-function retry() {
+function otherComputer() {
   teardown();
   step.value = 'scan';
 }
@@ -176,22 +262,24 @@ function back() {
     :back-label="step === 'live' ? t.camera.stop : t.camera.back"
     :on-back="back"
   >
-    <QrScanner v-if="step === 'scan'" facing="environment" :hint="t.camera.scanHint" @code="onHubCode" />
+    <QrScanner v-if="step === 'scan'" facing="environment" :hint="t.camera.scanHint" @code="onCode" />
 
-    <template v-if="step === 'answer' && answer">
-      <p class="pair-instruction">{{ t.camera.showToLaptop }}</p>
-      <QrCode :text="answer" :label="t.camera.qrLabel" />
-      <p class="hint">{{ t.camera.waiting }}</p>
+    <template v-if="step === 'accept'">
+      <p class="pair-instruction">{{ t.camera.acceptAsk }}</p>
+      <button type="button" class="btn-primary btn-lg" @click="accept">{{ t.camera.accept }}</button>
+      <button type="button" class="btn-quiet" @click="otherComputer">{{ t.camera.otherComputer }}</button>
+    </template>
 
-      <details v-if="shortCode" class="pair-fallback">
-        <summary>{{ t.camera.noCameraThere }}</summary>
-        <p class="hint">{{ t.camera.codeHelp }}</p>
-        <pre class="pair-code">{{ formatShortCode(shortCode) }}</pre>
-        <div class="controls">
-          <button type="button" class="btn-primary" @click="copy">{{ copied === 'yes' ? t.camera.copied : t.camera.copyCode }}</button>
-        </div>
-        <p v-if="copied === 'no'" class="warning">{{ t.camera.copyFailed }}</p>
-      </details>
+    <template v-if="step === 'ended'">
+      <p class="pair-instruction" role="status">{{ error ?? t.camera.ended }}</p>
+      <button type="button" class="btn-primary btn-lg" @click="accept">{{ t.camera.connectAgain }}</button>
+    </template>
+
+    <template v-if="step === 'waiting' || step === 'connecting'">
+      <p class="pair-instruction" role="status">
+        {{ step === 'waiting' ? t.camera.lookingForComputer : t.pair.connecting }}
+      </p>
+      <button type="button" class="btn-quiet" @click="computer && ask(computer)">{{ t.camera.cancel }}</button>
     </template>
 
     <template v-if="step === 'failed'">

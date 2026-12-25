@@ -11,7 +11,11 @@ import { createGameVisit, type GameVisitDeps } from '../game/gameVisit.js';
 import type { VisitReport } from '../game/report.js';
 import type { Calibration } from '../storage/types.js';
 import { useMatchesStore } from '../store/stores.js';
-import { createBoardWatcher } from '../vision/boardWatcher.js';
+import { useCamerasStore } from '../store/cameras.js';
+import { useDartSetsStore } from '../store/dartSets.js';
+import { createBoardWatcher, DEFAULT_DEPS } from '../vision/boardWatcher.js';
+import { HERE, tuningFor } from '../vision/dartSets.js';
+import { createFusedReader } from '../vision/fuse.js';
 import { raw, useExternal } from './external.js';
 
 export interface GameVisitInputs {
@@ -26,8 +30,14 @@ export interface GameVisitInputs {
 /** `deps` stand in for the match store's actions, in tests. */
 export function useGameVisit(inputs: GameVisitInputs, deps?: GameVisitDeps) {
   const matches = useMatchesStore();
+  const cameras = useCamerasStore();
+  const darts = useDartSetsStore();
+  const reader = createFusedReader(
+    () => cameras.helpers,
+    (camera, { toImage }) => tuningFor(darts.of(toValue(inputs.snapshot)?.current?.playerId), camera ?? cameras.mainId ?? HERE, toImage),
+  );
   const gameVisit = raw(
-    createGameVisit(raw(createBoardWatcher()), deps ?? { throwDart: (hit, options) => matches.throwDart(hit, options), me: inputs.me }),
+    createGameVisit(raw(createBoardWatcher({ ...DEFAULT_DEPS, ...reader })), deps ?? { throwDart: (hit, options) => matches.throwDart(hit, options), me: inputs.me }),
   );
 
   // Before the first render, and in this order: whether a visit just ended

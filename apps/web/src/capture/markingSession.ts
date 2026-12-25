@@ -142,7 +142,7 @@ export interface MarkingSession {
    * ends the pull-out phase. A settle is one look at the board, and if that
    * one look was spoilt the darts were never seen to be out.
    */
-  still(thumbnail: Uint8Array): void;
+  still(thumbnail: Uint8Array, grab?: () => Promise<GrabbedFrame | null>): void;
   /** Taps a dart at a point of the photograph, in image pixels; the score is called. */
   mark(point: Point): void;
   /** Drags the mark at `index` to a point of the photograph, in image pixels. */
@@ -500,9 +500,9 @@ export function createMarkingSession(deps: MarkingSessionDeps = realDeps()): Mar
       publish();
     },
 
-    still(thumbnail) {
+    still(thumbnail, grab) {
       // The watcher says when the phase ends, and the session hears it as a change of state.
-      watcher.still(thumbnail);
+      watcher.still(thumbnail, grab);
     },
 
     mark(point) {

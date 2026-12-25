@@ -28,6 +28,9 @@ const CONSTRAINTS: MediaStreamConstraints = {
   },
 };
 
+/** How long to wait before each new try at a camera that is still busy. */
+const BUSY_RETRY_MS = [300, 900];
+
 export function cameraSupported(): boolean {
   return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 }
@@ -50,6 +53,16 @@ export async function startCamera(deviceId?: string): Promise<MediaStream> {
     ? { audio: false, video: { deviceId: { exact: deviceId }, ...MAX_SIZE } }
     : CONSTRAINTS;
 
+  // A phone can take a moment to let go of a camera that was just stopped, and
+  // says "Could not start video source" (NotReadableError) until it has.
+  for (const wait of BUSY_RETRY_MS) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (cause) {
+      if ((cause as { name?: string } | null)?.name !== 'NotReadableError') throw cause;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
   return navigator.mediaDevices.getUserMedia(constraints);
 }
 

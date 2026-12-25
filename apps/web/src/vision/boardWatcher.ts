@@ -95,6 +95,8 @@ export interface BoardWatcherDeps {
   loadManifest: () => Promise<ModelManifest | null>;
   loadDetector: () => Promise<Detector | null>;
   newDarts: typeof newDarts;
+  /** The board is empty now, and was just photographed so. */
+  boardEmpty?: () => void;
 }
 
 export interface BoardWatcher {
@@ -139,8 +141,13 @@ export interface BoardWatcher {
    * did). The settle after the darts come out is one look, and if a dip in the
    * video spoilt it the phase used to last until someone pressed "Darts out",
    * with the next visit's darts landing unread meanwhile.
+   *
+   * With `grab`, a photograph of the empty board is taken now and then too: a
+   * visit's first dart is told apart from marks on the board itself by what
+   * changed since. It counts once the board is still and empty after it as
+   * well, so no dart landed while it was taken.
    */
-  still(thumbnail: Uint8Array): boolean;
+  still(thumbnail: Uint8Array, grab?: () => Promise<GrabbedFrame | null>): boolean;
   /**
    * Hears each settled photograph that shows an empty board: the one that
    * ends a pull-out, an empty board, an early pull. `quiet`, asked later, says
@@ -165,12 +172,14 @@ export interface BoardWatcher {
   subscribe(listener: () => void): () => void;
 }
 
-const DEFAULT_DEPS: BoardWatcherDeps = { loadManifest, loadDetector, newDarts };
+export const DEFAULT_DEPS: BoardWatcherDeps = { loadManifest, loadDetector, newDarts };
 
 /** How many of the empty boards seen lately are kept to compare with, besides the calibration's. */
 const EMPTIES_KEPT = 4;
 /** How often a still board's empty check is written to the console during the pull-out phase. */
 const STILL_LOG_MS = 3000;
+/** The photograph of the empty board is taken again after this long, as the light changes. */
+const EMPTY_PHOTO_MS = 60_000;
 
 export interface BoardWatcherOptions {
   /**
@@ -203,6 +212,13 @@ export function createBoardWatcher(deps: BoardWatcherDeps = DEFAULT_DEPS, option
   let stillLoggedAt = Number.NEGATIVE_INFINITY;
   let darts: readonly BoardDart[] = [];
   let visitPhoto: GrabbedFrame | null = null;
+  /** The newest photograph of the empty board, what a visit's first dart is compared with. */
+  let emptyPhoto: { photo: GrabbedFrame; at: number } | null = null;
+  /** One taken between settles, until the board is seen to be empty after it. */
+  let offered: GrabbedFrame | null = null;
+  let grabbing = false;
+  /** How many photographs have settled. */
+  let settles = 0;
   /** Bumped whenever the darts in the board change, so a reading can tell it is stale. */
   let board = 0;
   /** The darts of this visit were seen coming out before it was over. */
@@ -301,6 +317,33 @@ export function createBoardWatcher(deps: BoardWatcherDeps = DEFAULT_DEPS, option
     return empty;
   }
 
+  /** Keeps `emptyPhoto` recent (see `still`). */
+  function photographEmpty(thumbnail: Uint8Array, grab: () => Promise<GrabbedFrame | null>): void {
+    if (grabbing || !calibration || current.model.status !== 'ready' || current.pullingOut || darts.length > 0) return;
+    if (!offered && emptyPhoto && Date.now() - emptyPhoto.at < EMPTY_PHOTO_MS) return;
+    const empty = looksEmpty(thumbnail);
+    if (offered) {
+      if (empty) {
+        emptyPhoto = { photo: offered, at: Date.now() };
+        deps.boardEmpty?.();
+        console.info('[treblewise] photographed the empty board, to compare the first dart with');
+      }
+      offered = null;
+      return;
+    }
+    if (!empty) return;
+    const { width, height } = calibration;
+    const at = settles;
+    grabbing = true;
+    void grab()
+      .then((photo) => {
+        // Anything that settled or went in meanwhile may be in the photograph.
+        if (photo?.width === width && photo.height === height && at === settles && darts.length === 0) offered = photo;
+      })
+      .catch(() => undefined)
+      .finally(() => (grabbing = false));
+  }
+
   async function run(photo: GrabbedFrame): Promise<Reading> {
     const model = current.model.status === 'ready' ? detector : null;
     const calibrated = calibration;
@@ -308,7 +351,7 @@ export function createBoardWatcher(deps: BoardWatcherDeps = DEFAULT_DEPS, option
     const inBoard = darts.flatMap((dart) => (dart.board ? [{ board: dart.board }] : []));
     const startedOn = board;
     try {
-      const [best] = await deps.newDarts(model, photo, calibrated, inBoard, inBoard.length > 0 ? visitPhoto : null);
+      const [best] = await deps.newDarts(model, photo, calibrated, inBoard, darts.length > 0 ? visitPhoto : (emptyPhoto?.photo ?? null));
       if (board !== startedOn) return { kind: 'dropped', reason: 'stale' };
       return best ? { kind: 'proposal', dart: best } : { kind: 'none' };
     } catch (cause) {
@@ -387,6 +430,8 @@ export function createBoardWatcher(deps: BoardWatcherDeps = DEFAULT_DEPS, option
       if (String(next?.toImage) !== String(calibration?.toImage)) {
         empties = [];
         takeBefore = true;
+        emptyPhoto = null;
+        offered = null;
       }
       calibration = next;
       calibrationReference = referenceOf(next);
@@ -395,6 +440,7 @@ export function createBoardWatcher(deps: BoardWatcherDeps = DEFAULT_DEPS, option
     holds(next) {
       if (next.length > darts.length) {
         dartsIn += 1;
+        offered = null;
         pulledEarly = false;
         ended = false;
         if (current.pullingOut) update({ pullingOut: false });
@@ -437,8 +483,12 @@ export function createBoardWatcher(deps: BoardWatcherDeps = DEFAULT_DEPS, option
     },
 
     settle(photo, thumbnail, before) {
+      offered = null;
+      settles += 1;
       const settled = judge(photo, thumbnail, before);
       if (settled.kind === 'emptied' || settled.kind === 'empty' || settled.kind === 'early-pull') {
+        emptyPhoto = { photo, at: Date.now() };
+        deps.boardEmpty?.();
         const at = dartsIn;
         const quiet = () => dartsIn === at && darts.length === 0 && !current.pullingOut;
         emptyListeners.forEach((listener) => listener(photo, quiet));
@@ -446,7 +496,8 @@ export function createBoardWatcher(deps: BoardWatcherDeps = DEFAULT_DEPS, option
       return settled;
     },
 
-    still(thumbnail) {
+    still(thumbnail, grab) {
+      if (grab) photographEmpty(thumbnail, grab);
       if (!current.pullingOut || !calibration || !pulledOut(thumbnail, 'still')) return false;
       keepEmpty(thumbnail);
       clearBoard();

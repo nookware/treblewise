@@ -122,7 +122,7 @@ const camera = useCamera({
     latest.value = raw(frame);
     props.gameVisit.settle(frame, thumbnail, before);
   },
-  onStill: (thumbnail) => props.gameVisit.still(thumbnail),
+  onStill: (thumbnail) => props.gameVisit.still(thumbnail, () => camera.capture()),
   captureOnSettle: true,
   region,
   reference,

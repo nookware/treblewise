@@ -5,6 +5,7 @@ import {
   compressionAvailable,
   compactSdp,
   decodePayload,
+  dropUnnamedCodecs,
   encodePayload,
   expectRole,
 } from '@/pairing/payload.js';
@@ -127,5 +128,30 @@ describe('pairing payloads', () => {
     const base64 = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
     await expect(decodePayload(`oche1.h.r.${base64}`)).rejects.toThrow(/no connection details/);
+  });
+});
+
+describe('codecs nobody named', () => {
+  it('leaves a clean description as it is', () => {
+    expect(dropUnnamedCodecs(SDP)).toBe(SDP);
+  });
+
+  it('drops settings and feedback for a payload type without a name', () => {
+    const stray = SDP.replace('a=rtpmap:102', 'a=rtcp-fb:119 nack\r\na=fmtp:119 x=1\r\na=rtpmap:102');
+    expect(dropUnnamedCodecs(stray)).toBe(SDP);
+  });
+
+  it('drops a retransmission codec along with the codec it repairs', () => {
+    const lost = SDP.replace('SAVPF 102 103', 'SAVPF 102 103 96')
+      .replace('a=rtpmap:102 H264/90000', 'a=rtpmap:96 VP8/90000');
+    const clean = dropUnnamedCodecs(lost);
+    expect(clean).toContain('m=video 9 UDP/TLS/RTP/SAVPF 96\r\n');
+    expect(clean).not.toMatch(/a=(rtpmap|fmtp|rtcp-fb):10[23] /);
+  });
+
+  it('cleans a code made by an older build when it arrives', async () => {
+    const stray = SDP.replace('a=rtpmap:102', 'a=fmtp:119 x=1\r\na=rtpmap:102');
+    const { sdp } = await decodePayload(`oche1.h.r.${btoa(stray).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`);
+    expect(sdp).toBe(SDP);
   });
 });
