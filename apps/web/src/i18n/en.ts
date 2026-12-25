@@ -623,9 +623,11 @@ export const en = {
     noSession: 'Choose how you are playing first.',
     chooseMode: 'Choose how to play',
     phoneConnected: 'Phone connected',
+    phonesConnected: (n: number) => `${n} phones connected`,
+    phoneBlind: (n: number) => `Phone ${n} has not found the board yet`,
     phoneReconnecting: 'Connecting to the phone…',
     phoneLost: 'The phone has disconnected.',
-    phoneGoneAfterReload: 'The page was reloaded, which ends a pairing: pair the phone again.',
+    phoneGoneAfterReload: 'The page was reloaded, which ends a pairing: tap “Connect” on the phone again.',
     battery: 'battery {n}%{charging}',
     charging: ', charging',
     pairAgain: 'Pair the phone again',
@@ -662,7 +664,7 @@ export const en = {
     devices: { paired: 'Phone and computer', computer: 'This computer only', phone: 'This phone only' },
     closeMenu: 'Back from {name}',
     describe: {
-      pairAgain: 'The phone has dropped out. Show it the pairing code again and it picks up where it was.',
+      pairAgain: 'The phone has dropped out. Tap “Connect” on it and it picks up where it was, or show it the code again.',
       resume: 'Pick the match up exactly where you left it.',
       new: 'Play here, or online with a friend.',
       local: 'Choose the game and who is playing, then throw.',
@@ -786,7 +788,7 @@ export const en = {
   pair: {
     answerHow: "How the phone's answer gets here",
     title: 'Pair your phone',
-    subtitle: 'Scan the code with your phone. A phone that was paired before can also open the site and tap “Connect”.',
+    subtitle: 'Scan the code with each phone. One that was paired before can just open the site and tap “Connect”, at any time.',
     steps: [
       'Scan this code with your phone’s camera app.',
       'Tap “Connect” on the phone and allow the camera. That is all.',

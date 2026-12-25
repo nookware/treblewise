@@ -1,10 +1,11 @@
 /**
  * New versions of the installed app (issue #13).
  *
- * The service worker downloads a new deploy in the background and then waits:
- * taking over would reload the page, and the page may be a match in progress.
- * So the player is told a new version is ready and chooses when (UpdatePrompt).
- * The match is in IndexedDB and resumes after the reload.
+ * A new deploy is downloaded in the background. A page that was just opened,
+ * with nothing going on yet, moves to it by itself; any other is told, and the
+ * player chooses when (UpdatePrompt): it may be a match in progress, or a
+ * phone that is filming. The match is in IndexedDB and resumes after the
+ * reload; a pairing does not.
  *
  * A browser looks for a new service worker when a page is opened, but an
  * installed app can stay open on one page for days: it is asked again every
@@ -15,17 +16,22 @@ import { ref } from 'vue';
 
 const CHECK_EVERY_MS = 60 * 60 * 1000;
 
-/** A new version is downloaded and waiting for the player to say so. */
+/** A new version is there, and this page is still the old one. */
 export const updateReady = ref(false);
 
-let apply: ((reload?: boolean) => Promise<void>) | null = null;
+/** This device is filming for a computer. */
+export const filming = ref(false);
+
+/** Pages this young have only just been opened. */
+const JUST_OPENED_MS = 20_000;
+export const justOpened = () => performance.now() < JUST_OPENED_MS;
 
 /** Registers the service worker. In the built app only: development has none. */
 export async function startUpdates(): Promise<void> {
   if (!('serviceWorker' in navigator)) return;
   const { registerSW } = await import('virtual:pwa-register');
-  apply = registerSW({
-    onNeedRefresh: () => {
+  registerSW({
+    onNeedReload: () => {
       updateReady.value = true;
     },
     onRegisteredSW(_url, registration) {
@@ -41,7 +47,7 @@ export async function startUpdates(): Promise<void> {
   });
 }
 
-/** Moves to the waiting version: the page reloads into it. */
+/** Moves to the new version: the page reloads into it. */
 export function applyUpdate(): void {
-  void apply?.(true);
+  location.reload();
 }

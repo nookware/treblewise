@@ -59,7 +59,8 @@ const BACKGROUND = '#15130f';
  * in the middle of a match is not ours to do.
  */
 const pwa = VitePWA({
-  registerType: 'prompt',
+  // A new version takes over at once, and the page moves to it when nothing is going on (src/pwa/update.ts).
+  registerType: 'autoUpdate',
   injectRegister: false,
   manifest: {
     // The app's identity: kept even if where it starts ever changes.
@@ -89,7 +90,7 @@ const pwa = VitePWA({
     // Every address opens the app, as on Pages (src/router/pages.ts).
     navigateFallback: `${base}index.html`,
     // The API's, on the same address (functions/).
-    navigateFallbackDenylist: [/^\/(api|auth)\//],
+    navigateFallbackDenylist: [/^\/(api|auth|signal)\//],
     cleanupOutdatedCaches: true,
     runtimeCaching: [
       {
@@ -112,6 +113,7 @@ const pwa = VitePWA({
 });
 
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')) },
   plugins: [vue(), pages(), pwa],
   // The API in development: `npm run dev --workspace @treblewise/api`.
   server: { proxy: { '/api': { target: 'http://127.0.0.1:8788', ws: true }, '/auth': 'http://127.0.0.1:8788' } },

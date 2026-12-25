@@ -81,7 +81,7 @@ const pause = (signal: AbortSignal) =>
   });
 
 const put = (key: string, what: 'offer' | 'answer', body: Offer | Answer) =>
-  fetch(url(key, what), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  fetch(url(key, what), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, build: __BUILD__ }) });
 
 /** What to fall back on when the two cannot reach each other directly; nothing when the server has none. */
 export async function iceServers(key: string): Promise<RTCIceServer[]> {

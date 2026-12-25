@@ -9,13 +9,14 @@ import { useStrings } from '../i18n/index.js';
 import { PATHS } from '../router/paths.js';
 
 const t = useStrings();
+const build = __BUILD__;
 const year = new Date().getFullYear();
 </script>
 
 <template>
   <footer class="app-footer">
     <div class="app-footer-group">
-      <span>© {{ year }} {{ t.app.name }}</span>
+      <span :title="build">© {{ year }} {{ t.app.name }} · {{ build }}</span>
       <span class="app-footer-sep" aria-hidden="true">·</span>
       <a href="https://github.com/nookware/treblewise" target="_blank" rel="noreferrer">{{ t.footer.source }}</a>
       <span class="app-footer-sep" aria-hidden="true">·</span>

@@ -3,9 +3,10 @@
  * the real handshake is checked between browsers.
  */
 import { fireEvent, screen, waitFor } from '@testing-library/vue';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useLobbyStore } from '@/store/stores.js';
+import { useCamerasStore } from '@/store/cameras.js';
+import { useLobbyStore, useSettingsStore } from '@/store/stores.js';
 import { renderAt } from '../../support/renderAt.js';
 
 const KEY = 'AAAAAAAAAAAAAAAAAAAAAA';
@@ -62,6 +63,9 @@ beforeEach(() => {
 });
 
 describe('the computer half of pairing', () => {
+  // Its door would go on waiting for phones during the next test.
+  afterEach(() => useLobbyStore().leave());
+
   it('shows a code at once, and connects when the phone answers', async () => {
     await renderAt('/pair/laptop');
     expect(await screen.findByRole('img', { name: /pairing code/i })).toBeDefined();
@@ -83,6 +87,38 @@ describe('the computer half of pairing', () => {
     expect(fake.close).not.toHaveBeenCalled();
     expect(useLobbyStore().pairing).toBe(fake);
   });
+
+  it('lets a second phone in while the lobby is on screen', async () => {
+    const { router } = await renderAt('/pair/laptop');
+    const join = async (phone: string) => {
+      const id = offer!.id;
+      answer = { id, sdp: 'v=0 answer', phone } as typeof answer;
+      await waitFor(() => expect(fake.acceptSdp).toHaveBeenCalled(), { timeout: 4000 });
+      fake.state = 'connected';
+      fake.onStream!({} as MediaStream);
+      answer = null;
+      fake.state = 'waiting';
+      await waitFor(() => expect(offer!.id).not.toBe(id), { timeout: 4000 });
+      vi.mocked(fake.acceptSdp).mockClear();
+    };
+    await waitFor(() => expect(offer).not.toBeNull());
+    await join('one');
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/lobby'));
+    await join('two');
+    // The main camera's board comes first; then the new phone is asked to find its own.
+    expect(screen.queryByText(/phone 2 has not/i)).toBeNull();
+    useSettingsStore().saveCalibration({ ts: 1, width: 1, height: 1, toImage: [1, 0, 0, 0, 1, 0, 0, 0, 1] } as never);
+    expect(useCamerasStore().phones.map(({ id }) => id)).toEqual(['one', 'two']);
+    expect(router.currentRoute.value.path).toBe('/lobby');
+    expect(await screen.findByText(/2 phones connected/i)).toBeDefined();
+    expect(await screen.findByText(/phone 2 has not found the board yet/i)).toBeDefined();
+
+    // Nobody is let in once the lobby is left.
+    useLobbyStore().leave();
+    offer = null;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(offer).toBeNull();
+  }, 15_000);
 
   it('still closes a handshake that was abandoned half way', async () => {
     const { router } = await renderAt('/pair/laptop');

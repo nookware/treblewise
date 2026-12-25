@@ -132,7 +132,7 @@ class Relay(BaseHTTPRequestHandler):
                 room["answer"] = sdp
                 room["phone"] = phone
                 status = 204
-        say(name, what, status, "addresses:", addresses(sdp))
+        say(name, what, status, "build:", str(body.get("build", "old"))[:20], *(["phone:", phone[:4]] if what == "answer" else []), "addresses:", addresses(sdp))
         self.reply(status)
 
 

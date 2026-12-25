@@ -40,6 +40,8 @@ import { gameName } from '../game/modeView.js';
 import { fill, useStrings } from '../i18n/index.js';
 import { isPhone } from '../lib/device.js';
 import { PATHS } from '../router/paths.js';
+import { useCamerasStore } from '../store/cameras.js';
+import { useDoorStore } from '../store/door.js';
 import { useLobbyStore, useMatchesStore, useOnlineStore, useSettingsStore } from '../store/stores.js';
 
 interface Entry {
@@ -83,6 +85,13 @@ function leaveLobby() {
 }
 
 const paired = computed(() => lobby.session === 'paired');
+const cameras = useCamerasStore();
+useDoorStore(); // open for phones from here on, after a reload too
+const blind = computed(() => cameras.phones.find(({ id }) => id !== cameras.mainId && !cameras.calibrated(id)) ?? null);
+function setUp(id: string) {
+  cameras.makeMain(id);
+  go(`${PATHS.camera}?find=1`);
+}
 const phoneLive = computed(
   () =>
     paired.value &&
@@ -267,7 +276,9 @@ const keep = (index: number) => (element: unknown) => {
             phoneLive
               ? lobby.pairState === 'connecting'
                 ? t.lobby.phoneReconnecting
-                : t.lobby.phoneConnected
+                : cameras.phones.length > 1
+                  ? t.lobby.phonesConnected(cameras.phones.length)
+                  : t.lobby.phoneConnected
               : lobby.pairing
                 ? t.lobby.phoneLost
                 : t.lobby.phoneGoneAfterReload
@@ -288,6 +299,13 @@ const keep = (index: number) => (element: unknown) => {
         <button type="button" class="btn-quiet btn-icon" :aria-label="t.lobby.hideAlert" :title="t.lobby.hideAlert" @click="alertHidden = true">
           <Icon name="close" />
         </button>
+      </div>
+
+      <!-- A phone that joined and cannot help yet. -->
+      <div v-else-if="blind" class="lobby-alert" role="alert">
+        <span class="lobby-alert-sign"><Icon name="warning" :size="26" /></span>
+        <span class="lobby-alert-text">{{ t.lobby.phoneBlind(blind.number) }}</span>
+        <button type="button" class="btn-sm" @click="setUp(blind.id)">{{ t.pair.setUp }}</button>
       </div>
 
       <!-- The entry you are on, named large, and what it does. -->

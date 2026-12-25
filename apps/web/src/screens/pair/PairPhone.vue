@@ -15,6 +15,7 @@ import ScreenShell from '../../components/ui/ScreenShell.vue';
 import { useStrings } from '../../i18n/index.js';
 import { awaitOffer, iceServers, keyFrom, knownComputer, note, phoneId, rememberComputer, sendAnswer } from '../../pairing/relay.js';
 import { PairingConnection, type SendingStats } from '../../pairing/session.js';
+import { filming } from '../../pwa/update.js';
 import { PATHS } from '../../router/paths.js';
 import { grabJpeg, keepAwake, startCamera, stopCamera } from '../../vision/camera.js';
 import { exposureOf, setExposure } from '../../vision/exposure.js';
@@ -41,6 +42,8 @@ let wakeLock: WakeLockSentinel | null = null;
 /** Set while this page is trying to be a camera, for the computer with this key. */
 let session: AbortController | null = null;
 let computer: string | null = null;
+watch(step, (now) => (filming.value = now === 'waiting' || now === 'connecting' || now === 'live'));
+onBeforeUnmount(() => (filming.value = false));
 /** Says how the phone is doing now, rather than at the next report; set while live. */
 let reportNow: (() => void) | null = null;
 
@@ -153,6 +156,7 @@ async function beCamera(key: string) {
 /** Asks first: opening the page, or a link to it, does not turn a camera on. */
 function ask(key: string) {
   teardown();
+  rememberComputer(key); // a reload into a new version must not lose a scanned one
   computer = key;
   error.value = null;
   step.value = 'accept';
