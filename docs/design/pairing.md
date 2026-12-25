@@ -1,7 +1,9 @@
 # Pairing: phone as camera, laptop as brain
 
-Status: **implemented**. *Not built*: reconnecting without a new scan, and a
-second camera.
+Status: **implemented**. This fork pairs differently from what is described
+below: with one code and a small relay (`selfhost/relay.py`,
+`apps/web/src/pairing/relay.ts`), and with several phones
+(`apps/web/src/store/cameras.ts`, `apps/web/src/vision/fuse.ts`).
 
 ## Why
 

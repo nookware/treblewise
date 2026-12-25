@@ -98,7 +98,7 @@ describe('around every page', () => {
       const footer = screen.getByRole('contentinfo');
       expect(footer.parentElement, path).toBe(app);
       expect(app.lastElementChild, path).toBe(footer);
-      expect(screen.getByRole('link', { name: /source code/i }).getAttribute('href')).toBe('https://github.com/Fre0Grella/treblewise');
+      expect(screen.getByRole('link', { name: /source code/i }).getAttribute('href')).toBe('https://github.com/nookware/treblewise');
     }
   });
 });

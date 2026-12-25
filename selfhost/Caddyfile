@@ -1,0 +1,23 @@
+{
+	admin off
+	auto_https off
+}
+:8080 {
+	encode gzip
+	# Accounts, sync and online matches only exist on the original site.
+	@api path /api/* /auth/*
+	handle @api {
+		respond 404
+	}
+	# Pairing: passes the connection details between laptop and phone.
+	handle /signal/* {
+		reverse_proxy {$RELAY:127.0.0.1:8081}
+	}
+	handle {
+		root * /srv
+		header /sw.js Cache-Control no-cache
+		header /index.html Cache-Control no-cache
+		try_files {path} {path}/index.html /index.html
+		file_server
+	}
+}

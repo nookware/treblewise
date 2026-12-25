@@ -25,7 +25,8 @@ jobs:
 
   deploy:
     needs: [ci-cd]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # A fork is self-hosted (selfhost/): only the original goes to its site.
+    if: github.repository == 'Fre0Grella/treblewise' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     uses: ./.github/workflows/deploy.yml
     secrets: inherit
     permissions:

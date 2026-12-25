@@ -16,7 +16,7 @@ describe('the terms', () => {
     await renderAt('/terms');
     expect(screen.getByRole('heading', { name: /no warranty/i })).toBeDefined();
     expect(screen.getByText(/version 3 or later \(AGPL-3\.0\)/)).toBeDefined();
-    expect(screen.getByRole('link', { name: /the source code/i }).getAttribute('href')).toBe('https://github.com/Fre0Grella/treblewise');
+    expect(screen.getByRole('link', { name: /the source code/i }).getAttribute('href')).toBe('https://github.com/nookware/treblewise');
     expect(screen.getByRole('link', { name: /the licence/i }).getAttribute('href')).toBe('https://www.gnu.org/licenses/agpl-3.0.html');
   });
 

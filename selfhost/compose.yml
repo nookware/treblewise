@@ -1,0 +1,25 @@
+# Build the site first (see README.md), then: docker compose up -d
+services:
+  web:
+    image: docker.io/library/caddy:2-alpine
+    ports: ["8080:8080"]
+    environment:
+      RELAY: relay:8081
+    volumes:
+      - ../apps/web/dist:/srv:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    restart: unless-stopped
+  relay:
+    image: docker.io/library/python:3.13-slim
+    command: ["python3", "-I", "-u", "/relay.py"]
+    user: "65534:65534"
+    read_only: true
+    environment:
+      LISTEN: 0.0.0.0
+      # Optional, for phones and computers that cannot reach each other
+      # directly: a coturn with use-auth-secret, and its secret.
+      TURN_URL: ${TURN_URL:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+    volumes:
+      - ./relay.py:/relay.py:ro
+    restart: unless-stopped

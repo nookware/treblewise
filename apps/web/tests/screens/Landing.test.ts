@@ -99,7 +99,7 @@ describe('the landing page', () => {
     await renderAt('/');
     const footer = screen.getByRole('contentinfo');
     const source = within(footer).getByRole('link', { name: /source code/i });
-    expect(source.getAttribute('href')).toBe('https://github.com/Fre0Grella/treblewise');
+    expect(source.getAttribute('href')).toBe('https://github.com/nookware/treblewise');
     expect(within(footer).getByRole('link', { name: /donate/i }).getAttribute('href')).toBe('https://ko-fi.com/freogrella');
     expect(footer.textContent).toContain(`© ${new Date().getFullYear()} treblewise`);
     // The voice's credit stays on the page (docs/licensing-and-data.md).

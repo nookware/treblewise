@@ -24,7 +24,7 @@ onMounted(async () => (model.value = await loadManifest()));
       <h2>{{ section.title }}</h2>
       <p v-for="line in section.body" :key="line">{{ line }}</p>
       <p v-if="'links' in section">
-        <a href="https://github.com/Fre0Grella/treblewise" target="_blank" rel="noreferrer">{{ t.terms.source }}</a>
+        <a href="https://github.com/nookware/treblewise" target="_blank" rel="noreferrer">{{ t.terms.source }}</a>
         ·
         <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noreferrer">{{ t.terms.licence }}</a>
       </p>

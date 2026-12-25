@@ -17,7 +17,7 @@ const year = new Date().getFullYear();
     <div class="app-footer-group">
       <span>© {{ year }} {{ t.app.name }}</span>
       <span class="app-footer-sep" aria-hidden="true">·</span>
-      <a href="https://github.com/Fre0Grella/treblewise" target="_blank" rel="noreferrer">{{ t.footer.source }}</a>
+      <a href="https://github.com/nookware/treblewise" target="_blank" rel="noreferrer">{{ t.footer.source }}</a>
       <span class="app-footer-sep" aria-hidden="true">·</span>
       <RouterLink :to="PATHS.privacy">{{ t.footer.privacy }}</RouterLink>
       <span class="app-footer-sep" aria-hidden="true">·</span>

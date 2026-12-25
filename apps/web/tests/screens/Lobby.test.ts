@@ -197,6 +197,6 @@ describe('the lobby', () => {
     const footer = screen.getByRole('contentinfo');
     expect(footer.closest('.lobby')).toBeNull();
     expect(container.querySelector('.lobby')!.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('link', { name: /source code/i }).getAttribute('href')).toBe('https://github.com/Fre0Grella/treblewise');
+    expect(screen.getByRole('link', { name: /source code/i }).getAttribute('href')).toBe('https://github.com/nookware/treblewise');
   });
 });

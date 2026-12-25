@@ -1,3 +1,20 @@
+> [!NOTE]
+> This is a self-hosted fork of [Fre0Grella/treblewise](https://github.com/Fre0Grella/treblewise),
+> under the same licence (AGPL-3.0). What it adds:
+>
+> - **One scan to pair.** The phone scans one code and taps "Connect"; after
+>   that, the tap is enough. Nothing connects by itself.
+> - **Several phones.** One watches for throws, the others photograph every dart
+>   too, and what they see is put together: a tip hidden from one shows in another.
+> - **Your own darts.** Mark the tips of your darts on a few photographs, and
+>   each camera learns how far off it reads them.
+> - **An empty-board photograph**, so marks on the board are not taken for darts,
+>   and a second look at faint darts where the board changed.
+>
+> How to run it: [selfhost/](selfhost/README.md). Everything below is the
+> original's; accounts, friends and online matches need its server and are not
+> part of a self-hosted copy.
+
 <p align="center">
   <a href="https://treblewise.pages.dev/">
     <img src="docs/assets/banner.svg" alt="treblewise: darts, scored properly" width="100%">
