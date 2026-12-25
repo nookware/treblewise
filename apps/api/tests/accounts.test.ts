@@ -82,6 +82,39 @@ describe('signing in', () => {
     expect(await rows('accounts')).toEqual([]);
   });
 
+  it('signs in with the provider it is set to, at the address it is set to', async () => {
+    const ISSUER = 'https://auth.example.org/application/o/darts/';
+    Object.assign(env, { ORIGIN: 'https://darts.example.org', OIDC_ISSUER: ISSUER, OIDC_CLIENT_ID: 'darts', OIDC_CLIENT_SECRET: 'hush' });
+    let iss = ISSUER;
+    const asked: { url: string; body: string }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      asked.push({ url, body: String(init?.body ?? '') });
+      if (url.endsWith('/.well-known/openid-configuration')) {
+        return Response.json({ issuer: ISSUER, authorization_endpoint: 'https://auth.example.org/authorize', token_endpoint: 'https://auth.example.org/token' });
+      }
+      return Response.json({ id_token: `h.${btoa(JSON.stringify({ iss, aud: 'darts', sub: 'ann', email: 'ann@example.org' })).replace(/=/g, '')}.s` });
+    });
+    const enter = async () => {
+      const ann = browser();
+      const to = new URL((await ann.google('/auth/sso')).headers.get('location')!);
+      return { ann, to, back: await ann.google(`/auth/sso?code=c&state=${to.searchParams.get('state')}`) };
+    };
+
+    iss = 'https://auth.example.org/application/o/other/';
+    expect((await enter()).back.headers.get('location')).toBe('https://darts.example.org/account?signin=failed');
+    iss = ISSUER;
+    const { ann, to, back } = await enter();
+    expect(to.origin + to.pathname).toBe('https://auth.example.org/authorize');
+    expect(to.searchParams.get('redirect_uri')).toBe('https://darts.example.org/auth/sso');
+    expect(asked[0]!.url).toBe(`${ISSUER}.well-known/openid-configuration`);
+    expect(asked.at(-1)!.body).toContain('client_secret=hush');
+    expect(back.headers.get('location')).toBe('https://darts.example.org/account');
+    expect(await (await ann.call('/api/account')).json()).toMatchObject({ email: 'ann@example.org' });
+
+    vi.stubGlobal('fetch', async () => Promise.reject(new Error('down')));
+    expect((await browser().google('/auth/sso')).headers.get('location')).toMatch(/signin=failed/);
+  });
+
   it('takes no new accounts when the database is nearly full, and lets the others in', async () => {
     await browser().signIn('ann');
     (env.DB as ReturnType<typeof database>).size = LIMITS.allBytes;

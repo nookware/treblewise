@@ -25,6 +25,9 @@ export interface Env extends RelayEnv, AccountsEnv {
   CALLS: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
+/** The same door: who is behind it is the server's setting (accounts.ts). */
+const SIGN_IN = new Set(['/auth/sso', '/auth/google']);
+
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 const roomOf = (env: Env, code: string) => {
   const rooms = env.LOCAL ? env.ROOMS : env.ROOMS.jurisdiction('eu');
@@ -40,9 +43,9 @@ export default {
     const account = await accountRoute(request, env);
     if (account) return account;
     const socket = /^\/api\/rooms\/([^/]+)\/socket$/.exec(pathname);
-    if (pathname !== '/api/rooms' && pathname !== '/auth/google' && !socket) return fail(404, 'not_found');
+    if (pathname !== '/api/rooms' && !SIGN_IN.has(pathname) && !socket) return fail(404, 'not_found');
     if (!(await env.CALLS.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })).success) return fail(429, 'rate_limited');
-    if (pathname === '/auth/google') return signIn(request, env);
+    if (SIGN_IN.has(pathname)) return signIn(request, env);
 
     if (socket) {
       const code = readRoomCode(socket[1]!);

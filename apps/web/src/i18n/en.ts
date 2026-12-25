@@ -412,7 +412,7 @@ export const en = {
         when: 'Shipped',
         done: true,
         title: 'Your matches on every device',
-        body: 'Sign in with Google and your matches and statistics follow you. Only if you want it: without an account, everything stays on this device.',
+        body: 'Sign in and your matches and statistics follow you. Only if you want it: without an account, everything stays on this device.',
       },
       {
         when: 'Next',
@@ -495,18 +495,18 @@ export const en = {
       {
         title: 'Your account',
         body: [
-          'An account is optional. You sign in with Google, which tells us your email address and an account number, and learns that you use treblewise. We never see your password.',
+          'An account is optional. You sign in with the sign-in service of whoever runs this copy, which tells the app your email address and an account number, and learns that you use treblewise. The app never sees your password.',
           'While you are signed in, the server keeps your email address, that number, your finished matches and the names of your players and teams, so your other devices can have them. That includes the names you gave to other people: tell them, or use nicknames. Temps go as “Guest”. Your friends see your name, the colour you picked and, while the app is open, whether you are online, in a match or on a phone. You can switch that off, and it is never stored. A friend you play with on your device also gets the matches you score with them, with the names of everyone in them. Photographs, the camera setup and your settings are never sent. We use all this only to sync your devices. It is needed for the account you asked for, and we ask for nothing more.',
-          'It is kept on Cloudflare, in the EU, until you delete it. A match you delete leaves your account too. “Delete the account” erases everything at once, except matches that people linked with you also have: those stay with them, under “Deleted player”; copies in the database’s backups go within 30 days. What is on your devices stays there.',
+          'It is kept on the server of whoever runs this copy until you delete it. A match you delete leaves your account too. “Delete the account” erases everything at once, except matches that people linked with you also have: those stay with them, under “Deleted player”; copies in that server’s backups go when those are cleared. What is on your devices stays there.',
           'You can save a copy of your matches at any time (Past matches, Backup), and write to the address below for anything else: to see, correct or erase what we keep. You can also complain to your country’s data protection authority; in Italy, the Garante. To have an account you must be at least 14, or older where your country asks for it.',
         ],
       },
       {
         title: 'Playing online',
         body: [
-          'Your friend sees the name you play under and every dart, and their device keeps the match, as yours does. The darts pass through a server in the EU, run on Cloudflare, which hands them on and does not keep them.',
-          'Your camera and microphone are off until you turn them on, and go off when you leave. With a phone paired, your friend also sees its video of your board. Video and voice are encrypted, go straight from one computer to the other, and are never recorded. For that, each computer learns the other’s internet address, and Cloudflare sees yours when it helps the two find each other. When two networks cannot connect directly, Cloudflare passes the video on and cannot see it.',
-          'That server keeps the two names, and a key that lets each of you back in, until the match room is erased: at once when one of you leaves for good, an hour after the match is over, or after seven days with nobody in it. To limit abuse, Cloudflare counts requests by IP address for a minute, and we count how many rooms are opened each day.',
+          'Your friend sees the name you play under and every dart, and their device keeps the match, as yours does. The darts pass through this site’s server, which hands them on and does not keep them.',
+          'Your camera and microphone are off until you turn them on, and go off when you leave. With a phone paired, your friend also sees its video of your board. Video and voice are encrypted, go straight from one computer to the other, and are never recorded. For that, each computer learns the other’s internet address, and Cloudflare sees yours when it helps the two find each other. When two networks cannot connect directly, there is no video; the match goes on.',
+          'That server keeps the two names, and a key that lets each of you back in, until the match room is erased: at once when one of you leaves for good, an hour after the match is over, or after seven days with nobody in it. To limit abuse, the server counts requests by IP address for a minute, and how many rooms are opened each day.',
         ],
       },
       {
@@ -1674,7 +1674,7 @@ export const en = {
       'It is free, and everything still works without it, or with no connection.',
       'Photographs, the camera setup and matches in progress stay on this device.',
     ],
-    signIn: 'Sign in with Google',
+    signIn: 'Sign in',
     stored: 'We store your email address, your players’ names and your matches, in the EU.',
     failed: 'The sign-in did not work. Try again.',
     noRoom: 'There is no room for new accounts right now. Everything on this device stays as it is.',

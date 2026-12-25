@@ -1,0 +1,10 @@
+{
+  "name": "treblewise-selfhost-api",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "description": "Runs apps/api outside Cloudflare, on its own open-source runtime.",
+  "dependencies": {
+    "miniflare": "5.20261217.1"
+  }
+}

@@ -20,6 +20,12 @@ export interface AccountsEnv {
   SYNC: { limit(options: { key: string }): Promise<{ success: boolean }> };
   PRESENCE: Objects;
   LOCAL?: string;
+  /** The site's address, when it is not the original's. */
+  ORIGIN?: string;
+  /** Sign in with this OpenID Connect provider (authentik, Keycloak…) instead of Google: the issuer, as its tokens name it. */
+  OIDC_ISSUER?: string;
+  OIDC_CLIENT_ID?: string;
+  OIDC_CLIENT_SECRET?: string;
 }
 
 export const LIMITS = {
@@ -64,38 +70,84 @@ const go = (to: string, ...cookies: string[]) => {
   return new Response(null, { status: 302, headers });
 };
 
-/** `/auth/google`: sends the player to Google, and takes them back with its answer. */
+interface Provider {
+  id: string;
+  secret: string;
+  /** Where it sends people back to. */
+  path: string;
+  authorize: string;
+  token: string;
+  /** What its tokens must say; null where that is not asked. */
+  issuer: string | null;
+  /** What only this provider understands. */
+  extra: Record<string, string>;
+}
+
+/** Who signs people in here, or null when that provider cannot be reached. */
+async function provider(env: AccountsEnv): Promise<Provider | null> {
+  if (!env.OIDC_ISSUER) {
+    return {
+      id: env.GOOGLE_CLIENT_ID,
+      secret: env.GOOGLE_CLIENT_SECRET,
+      path: '/auth/google',
+      authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
+      token: 'https://oauth2.googleapis.com/token',
+      issuer: null,
+      extra: { prompt: 'select_account' },
+    };
+  }
+  try {
+    const response = await fetch(`${env.OIDC_ISSUER.replace(/\/$/, '')}/.well-known/openid-configuration`);
+    const found = (await response.json()) as { issuer?: unknown; authorization_endpoint?: unknown; token_endpoint?: unknown };
+    if (found.issuer !== env.OIDC_ISSUER || !text(found.authorization_endpoint, 2000) || !text(found.token_endpoint, 2000)) return null;
+    return {
+      id: env.OIDC_CLIENT_ID ?? '',
+      secret: env.OIDC_CLIENT_SECRET ?? '',
+      path: '/auth/sso',
+      authorize: found.authorization_endpoint,
+      token: found.token_endpoint,
+      issuer: env.OIDC_ISSUER,
+      extra: {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** `/auth/sso` (or `/auth/google`): sends the player to the provider, and takes them back with its answer. */
 export async function signIn(request: Request, env: AccountsEnv): Promise<Response> {
-  const origin = env.LOCAL ? 'http://localhost:5173' : 'https://treblewise.pages.dev';
-  const redirect = `${origin}/auth/google`;
+  const origin = env.ORIGIN ?? (env.LOCAL ? 'http://localhost:5173' : 'https://treblewise.pages.dev');
+  const failed = (why: 'failed' | 'full') => go(`${origin}/account?signin=${why}`, cookie(SIGNING_IN, '', 0));
+  const by = await provider(env);
+  if (!by) return failed('failed');
+  const redirect = origin + by.path;
   const { searchParams } = new URL(request.url);
   if (!searchParams.has('state')) {
     const [state, verifier] = [random(), random()];
     const query = new URLSearchParams({
-      client_id: env.GOOGLE_CLIENT_ID,
+      client_id: by.id,
       redirect_uri: redirect,
       response_type: 'code',
       scope: 'openid email',
       state,
       code_challenge: await sha256(verifier),
       code_challenge_method: 'S256',
-      prompt: 'select_account',
+      ...by.extra,
     });
-    return go(`https://accounts.google.com/o/oauth2/v2/auth?${query}`, cookie(SIGNING_IN, `${state}.${verifier}`, 600));
+    return go(`${by.authorize}?${query}`, cookie(SIGNING_IN, `${state}.${verifier}`, 600));
   }
 
-  const failed = (why: 'failed' | 'full') => go(`${origin}/account?signin=${why}`, cookie(SIGNING_IN, '', 0));
   // The answer must be to a question this browser asked: nobody can be signed in to someone else's account.
   const [state, verifier] = cookieOf(request, SIGNING_IN)?.split('.') ?? [];
   const code = searchParams.get('code');
   if (!state || !verifier || !code || searchParams.get('state') !== state) return failed('failed');
 
-  const answer = await fetch('https://oauth2.googleapis.com/token', {
+  const answer = await fetch(by.token, {
     method: 'POST',
     body: new URLSearchParams({
       code,
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
+      client_id: by.id,
+      client_secret: by.secret,
       redirect_uri: redirect,
       grant_type: 'authorization_code',
       code_verifier: verifier,
@@ -103,9 +155,9 @@ export async function signIn(request: Request, env: AccountsEnv): Promise<Respon
   });
   if (!answer.ok) return failed('failed');
   const { id_token: token } = (await answer.json()) as { id_token?: string };
-  // Straight from Google over TLS, so its signature need not be checked again.
+  // Straight from the provider over TLS, so its signature need not be checked again.
   const who = claims(token);
-  if (!who || who.aud !== env.GOOGLE_CLIENT_ID || !text(who.sub, 255) || !text(who.email, 320)) return failed('failed');
+  if (!who || who.aud !== by.id || (by.issuer && who.iss !== by.issuer) || !text(who.sub, 255) || !text(who.email, 320)) return failed('failed');
 
   const now = Date.now();
   let account = await env.DB.prepare('UPDATE accounts SET email = ?2 WHERE google_sub = ?1 RETURNING id').bind(who.sub, who.email).first<{ id: string }>();
@@ -126,7 +178,7 @@ export async function signIn(request: Request, env: AccountsEnv): Promise<Respon
   return go(`${origin}/account`, cookie(SIGNING_IN, '', 0), cookie(SESSION, session, SESSION_MS / 1000));
 }
 
-function claims(token: string | undefined): { aud?: unknown; sub?: unknown; email?: unknown } | null {
+function claims(token: string | undefined): { iss?: unknown; aud?: unknown; sub?: unknown; email?: unknown } | null {
   try {
     const part = token!.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/');
     return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part), (c) => c.charCodeAt(0))));

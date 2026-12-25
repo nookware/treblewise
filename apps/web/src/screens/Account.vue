@@ -21,7 +21,7 @@ const players = usePlayersStore();
 const online = useOnlineStore();
 
 const loading = ref(true);
-/** A friend's link has its code after the `#`, which the way to Google and back loses. */
+/** A friend's link has its code after the `#`, which the way to the sign-in and back loses. */
 const FRIEND = 'treblewise-friend';
 onMounted(async () => {
   const hash = sessionStorage.getItem(FRIEND);
@@ -31,10 +31,10 @@ onMounted(async () => {
   loading.value = false;
 });
 
-/** Away to Google, by way of the server, and back here. */
+/** Away to whoever signs people in here, by way of the server, and back. */
 function signIn() {
   if (route.hash) sessionStorage.setItem(FRIEND, route.hash);
-  location.assign('/auth/google');
+  location.assign('/auth/sso');
 }
 
 const failed = computed(() => (route.query.signin === 'full' ? t.account.noRoom : route.query.signin ? t.account.failed : null));

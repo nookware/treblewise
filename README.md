@@ -10,10 +10,11 @@
 >   each camera learns how far off it reads them.
 > - **An empty-board photograph**, so marks on the board are not taken for darts,
 >   and a second look at faint darts where the board changed.
+> - **Your own sign-in.** Accounts, sync, friends and online matches on your own
+>   server, through any OpenID Connect provider (authentik, Keycloak, …).
 >
 > How to run it: [selfhost/](selfhost/README.md). Everything below is the
-> original's; accounts, friends and online matches need its server and are not
-> part of a self-hosted copy.
+> original's.
 
 <p align="center">
   <a href="https://treblewise.pages.dev/">

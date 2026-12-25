@@ -4,10 +4,13 @@
 }
 :8080 {
 	encode gzip
-	# Accounts, sync and online matches only exist on the original site.
+	# Accounts, sync, friends and rooms for online matches (selfhost/api).
 	@api path /api/* /auth/*
 	handle @api {
-		respond 404
+		reverse_proxy {$API:127.0.0.1:8787} {
+			# What it counts requests by: the visitor, as the proxy in front says.
+			header_up CF-Connecting-IP {header.X-Forwarded-For}
+		}
 	}
 	# Pairing: passes the connection details between laptop and phone.
 	handle /signal/* {
